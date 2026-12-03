@@ -1,12 +1,16 @@
 import { appendFileSync, statSync } from 'fs'
 import path from 'path'
-import { escapeProperty, isSkippedNote, runCli } from './cli'
+import { escapeData, escapeProperty, isSkippedNote, runCli } from './cli'
 import type { Io } from './cli'
+import { checkPins } from './pins'
 
 // The GitHub Action entry. It reads the action inputs from the environment, runs the CLI in the
 // working directory, and records the summary line and a short job summary. It carries no gate
 // logic: the exit code and the messages are the CLI's. The bundle requires the CLI bundle at run
 // time (see build.mjs), so ESLint and TypeScript are bundled once.
+
+// The action's own version, set by build.mjs (and by vitest.config.mts) from package.json.
+declare const __CRAP_GATE_VERSION__: string
 
 const MODES = ['measure', 'check', 'baseline', 'diff'] as const
 export type Mode = (typeof MODES)[number]
@@ -200,10 +204,28 @@ const failed = (error: string, io: Io): number => {
   return 1
 }
 
+/** package.json as the messages name it: under the working directory, with forward slashes. */
+const shownPackageFile = (workingDirectory: string): string => path.posix.normalize(path.posix.join(workingDirectory.split(path.sep).join('/'), 'package.json'))
+
+/**
+ * Fails, before any mode runs, when the working directory's package.json pins the gate to a tag
+ * other than this action's. Each message is also an annotation on package.json under GitHub Actions.
+ */
+const pinProblems = (inputs: ActionInputs, env: Env, workDir: string, io: Io): number => {
+  const shown = shownPackageFile(inputs.workingDirectory)
+  const messages = checkPins(workDir, shown, __CRAP_GATE_VERSION__)
+  messages.forEach((text) => {
+    io.error(text)
+    if (env.GITHUB_ACTIONS === 'true') io.error(`::error file=package.json::${escapeData(text)}`)
+  })
+  return messages.length
+}
+
 const execute = async (inputs: ActionInputs, env: Env, cwd: string, io: Io): Promise<number> => {
   const workDir = path.resolve(cwd, inputs.workingDirectory)
   const problem = workingDirectoryProblem(workDir, inputs.workingDirectory)
   if (problem !== null) return failed(problem, io)
+  if (pinProblems(inputs, env, workDir, io) > 0) return 1
   return runIn(workDir, toArgv(inputs), env, io)
 }
 

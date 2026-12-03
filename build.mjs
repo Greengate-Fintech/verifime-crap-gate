@@ -62,8 +62,18 @@ const externalCli = {
   setup: (b) => b.onResolve({ filter: /^\.\/cli$/ }, () => ({ path: './cli.cjs', external: true })),
 }
 
+// The action compares the consumer's pin with its own version, baked in from package.json. The
+// Release workflow refuses a version that differs from package.json, so this equals the release tag.
+const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version
+
 const actionBuild = () =>
-  build({ ...shared, entryPoints: ['src/action.ts'], outfile: 'dist.tmp/action.cjs', plugins: [externalCli] })
+  build({
+    ...shared,
+    entryPoints: ['src/action.ts'],
+    outfile: 'dist.tmp/action.cjs',
+    plugins: [externalCli],
+    define: { __CRAP_GATE_VERSION__: JSON.stringify(version) },
+  })
 
 const LICENCE_FILE = /^(licen[sc]e|notice|thirdpartynotice)/i
 

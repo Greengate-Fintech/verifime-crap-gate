@@ -112,6 +112,28 @@ describe('dist/action.cjs', () => {
     expect(r.stderr).toContain('::error file=src/pricing.ts,line=19::CRAP ratchet: NEW OFFENDER src/pricing.ts#tier')
   })
 
+  describe('pin parity, with the version baked into the bundle', () => {
+    const TAG = `v${JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version}`
+    const pinned = (tag: string): string => {
+      const root = copyProject()
+      writeFileIn(root, 'package.json', JSON.stringify({ devDependencies: { 'verifime-crap-gate': `github:example-org/verifime-crap-gate#${tag}` } }))
+      return root
+    }
+
+    it('passes when package.json pins the bundle version', () => {
+      const r = node(ACTION, pinned(TAG), [], inputs('check'))
+      expect(r.status).toBe(0)
+      expect(r.stdout).toContain('CRAP ratchet: pass')
+    })
+
+    it('fails when package.json pins another tag', () => {
+      const r = node(ACTION, pinned('v0.0.1'), [], inputs('check'))
+      expect(r.status).toBe(1)
+      expect(r.stdout).toBe('')
+      expect(r.stderr).toContain(`pins verifime-crap-gate to "v0.0.1" in devDependencies.verifime-crap-gate, but this action is "${TAG}"`)
+    })
+  })
+
   it('does not run its CLI on require, so the CLI bundle can be loaded as a module', () => {
     expect(existsSync(CLI)).toBe(true)
     const r = spawnSync(process.execPath, ['-e', `const m = require(${JSON.stringify(CLI)}); console.log(typeof m.runCli)`], { encoding: 'utf8' })

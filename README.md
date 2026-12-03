@@ -325,39 +325,65 @@ Copy `baseline.tsv` and `unmatched.tsv` from the artefact into `crap/`. Growth i
 
 ### Keep the pin current
 
-Dependabot can raise a pull request for each new tag:
+The gate is pinned in two places: `uses: ...@vX.Y.Z` in the workflow, and the `package.json` pin (see Use as a CLI). Dependabot's `github-actions` ecosystem moves only the first, and its `npm` ecosystem moves only a dependency. Put both in one multi-ecosystem group, and name only the gate in `patterns`, so one pull request moves both pins and nothing else:
 
 ```yaml
 version: 2
+multi-ecosystem-groups:
+  crap-gate:
+    schedule:
+      interval: weekly
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
+    patterns:
+      - "Greengate-Fintech/verifime-crap-gate"
+    multi-ecosystem-group: crap-gate
+  - package-ecosystem: npm
+    directory: /
+    patterns:
+      - "verifime-crap-gate"
+    multi-ecosystem-group: crap-gate
 ```
+
+Keep your other `npm` and `github-actions` entries and groups as they are. Check that the first grouped pull request touches only the two gate pins and the lockfile.
 
 A tag that changes any score is released as "Score impact: changing" (see `CHANGELOG.md`). Read the note before you merge the bump.
 
+### The pin-parity check
+
+Before it runs any mode, the action reads the `package.json` in its `working-directory` and fails when the gate is pinned there to a tag other than the action's own version. This stops a local `npm run crap:baseline` on one version from writing a baseline that CI, on another version, rejects.
+
+- A pin is `verifime-crap-gate#<tag>` in a value under `dependencies`, `devDependencies` or `scripts`, in the `github:` or the `git+https` form. A script with an old `npx` pin counts, so the check also catches a pin left behind in a script.
+- The expected tag is `v` plus the action's version, compared exactly. The tag `1.3.0` (no `v`) does not match `v1.3.0`.
+- No `package.json`, or no pin in it: the check passes without a message.
+- A `package.json` that is not valid JSON, is not a JSON object, or cannot be read: the check fails. It never skips a file it cannot read.
+- Every stale pin is reported, with the file, the section and key, the tag found and the tag expected. Under GitHub Actions each message is also an `::error` annotation on `package.json`.
+- The check reads only the working directory's `package.json`, not one at the repository root.
+
+To fix a failure, set the named pin to the expected tag, and run `npm install` so the lockfile follows.
+
 ## Use as a CLI
 
-The bundled CLI runs through `npx` from a release tag, with nothing to install (the tag's tree contains `dist/`):
-
-    npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z check
-
-The gate's advice text tells a reader to run `npm run crap:baseline`, so add wrappers to the consumer's `package.json`:
+Pin the CLI in the consumer's `package.json` as a `devDependency`, at the same tag as the workflow's `uses:` pin. The tag's tree contains `dist/` and the package has no install script, so `npm ci` installs it without a build:
 
 ```json
 {
+  "devDependencies": {
+    "verifime-crap-gate": "github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z"
+  },
   "scripts": {
-    "crap": "npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z check",
-    "crap:baseline": "npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z baseline"
+    "crap": "crap-gate check",
+    "crap:baseline": "crap-gate baseline"
   }
 }
 ```
 
-`npm run crap:baseline -- --allow-growth` then forwards the flag. Keep the tag in the two scripts equal to the tag in your workflow.
+The package's `bin` is `crap-gate`, which is `dist/cli.cjs`, so the scripts call it by name. The gate's advice text tells a reader to run `npm run crap:baseline`; `npm run crap:baseline -- --allow-growth` forwards the flag. A `devDependency` is a dependency that Dependabot can read and move, which a tag inside a script string is not (see Keep the pin current). The action checks the two pins hold one tag (see The pin-parity check).
 
-The package's `bin` is `crap-gate`, which is `dist/cli.cjs`.
+A repository with no `package.json` (a Java repository, for example) runs the CLI once, with nothing installed:
+
+    npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z check
 
 ## The bundle
 
