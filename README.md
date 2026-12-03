@@ -348,6 +348,8 @@ updates:
     multi-ecosystem-group: crap-gate    # added
 ```
 
+Once an entry joins the group, the group's `schedule` applies to the grouped update; the entry may keep its own `schedule` or drop it. The entries' other settings and groups stay as they are.
+
 Two things about this setup are not yet proven:
 
 - That Dependabot pairs the gate across the two ecosystems and raises one pull request that moves both pins.

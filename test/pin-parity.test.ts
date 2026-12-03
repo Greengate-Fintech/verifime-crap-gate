@@ -158,6 +158,15 @@ describe('pin parity', () => {
       expect(r.errors).toEqual([mismatch('packages/app/package.json', 'devDependencies.verifime-crap-gate', OTHER)])
     })
 
+    it('treats a workspace subdirectory whose name starts with two dots as inside the workspace', async () => {
+      const root = tempRoot('crap-parity')
+      projectAt(root, '..foo')
+      writePackage(root, { devDependencies: { 'verifime-crap-gate': gate(OTHER) } }, '..foo')
+      const r = await act(root, { 'working-directory': '..foo' }, { GITHUB_ACTIONS: 'true' })
+      const text = mismatch('..foo/package.json', 'devDependencies.verifime-crap-gate', OTHER)
+      expect(r.errors).toEqual([text, `::error file=..foo/package.json::${text}`])
+    })
+
     it('names the file from the input as given when the working-directory is outside the workspace', async () => {
       const workspace = tempRoot('crap-parity')
       const outside = tempRoot('crap-parity-outside')

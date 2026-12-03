@@ -168,7 +168,7 @@ const summaryOf = (code: number, logs: readonly string[], errors: readonly strin
 /** The working directory relative to the workspace, with forward slashes; '' for the workspace itself, null outside it. */
 const relativeToWorkspace = (workspace: string, workDir: string): string | null => {
   const rel = path.relative(path.resolve(workspace), workDir)
-  return rel.startsWith('..') || path.isAbsolute(rel) ? null : rel.split(path.sep).join('/')
+  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? null : rel.split(path.sep).join('/')
 }
 
 /**
