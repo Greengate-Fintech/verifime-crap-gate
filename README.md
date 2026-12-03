@@ -325,39 +325,75 @@ Copy `baseline.tsv` and `unmatched.tsv` from the artefact into `crap/`. Growth i
 
 ### Keep the pin current
 
-Dependabot can raise a pull request for each new tag:
+The gate is pinned in two places: `uses: ...@vX.Y.Z` in the workflow, and the `package.json` pin (see Use as a CLI). Dependabot's `github-actions` ecosystem moves only the first, and its `npm` ecosystem moves only a dependency. The aim is one pull request that moves both.
+
+Do not add new `npm` and `github-actions` entries for this: Dependabot rejects two entries with the same ecosystem, directory and target branch. Change the entries you already have. Each gains `multi-ecosystem-group: crap-gate` and a `patterns` list that names only the gate, and the file gains the group:
 
 ```yaml
 version: 2
-updates:
-  - package-ecosystem: github-actions
-    directory: /
+multi-ecosystem-groups:            # added
+  crap-gate:
     schedule:
       interval: weekly
+updates:
+  - package-ecosystem: github-actions   # your existing entry
+    directory: /
+    patterns:                           # added
+      - "Greengate-Fintech/verifime-crap-gate"
+    multi-ecosystem-group: crap-gate    # added
+  - package-ecosystem: npm              # your existing entry
+    directory: /
+    patterns:                           # added
+      - "verifime-crap-gate"
+    multi-ecosystem-group: crap-gate    # added
 ```
+
+Once an entry joins the group, the group's `schedule` applies to the grouped update; the entry may keep its own `schedule` or drop it. The entries' other settings and groups stay as they are.
+
+Two things about this setup are not yet proven:
+
+- That Dependabot pairs the gate across the two ecosystems and raises one pull request that moves both pins.
+- How `patterns` affects the other dependencies of an entry. It may leave them to their own pull requests, or pull them into the group's pull request.
+
+Until both are proven on a real repository, check that the first group pull request moves the two gate pins and the lockfile, and nothing else. The pin-parity check below fails CI whenever the two pins differ, whatever Dependabot does.
 
 A tag that changes any score is released as "Score impact: changing" (see `CHANGELOG.md`). Read the note before you merge the bump.
 
+### The pin-parity check
+
+Before it runs any mode, the action reads the `package.json` in its `working-directory` and fails when the gate is pinned there to a tag other than the action's own version. This stops a local `npm run crap:baseline` on one version from writing a baseline that CI, on another version, rejects.
+
+- A pin is `verifime-crap-gate#<tag>` in a git source: `github:<owner>/verifime-crap-gate#<tag>`, or `git+https://<host>/<owner>/verifime-crap-gate(.git)#<tag>`. In a dependency value, the `<owner>/verifime-crap-gate#<tag>` shorthand is a pin too. A web link with an anchor (`https://github.com/<owner>/verifime-crap-gate#<anchor>`) is not a pin. Owner and repository names match without regard to case.
+- The check reads the values under `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` and `scripts`. It does not read `overrides` or `resolutions`. A script with an old `npx` pin counts, so the check also catches a pin left behind in a script.
+- The expected tag is `v` plus the action's version, compared exactly. The tag `1.3.0` (no `v`) does not match `v1.3.0`.
+- No `package.json`, or no pin in it: the check passes without a message.
+- A `package.json` that is not valid JSON, is not a JSON object, or cannot be read: the check fails. It never skips a file it cannot read. A leading UTF-8 byte order mark is accepted, as npm accepts it.
+- Every stale pin is reported, with the file (relative to the workspace, so an absolute `working-directory` shows no runner path; a directory outside the workspace shows the input as given), the section and key, the tag found and the tag expected. Under GitHub Actions each message is also an `::error` annotation on `package.json`.
+- The check reads only the working directory's `package.json`, not one at the repository root.
+
+To fix a failure, set the named pin to the expected tag, and run `npm install` so the lockfile follows.
+
 ## Use as a CLI
 
-The bundled CLI runs through `npx` from a release tag, with nothing to install (the tag's tree contains `dist/`):
-
-    npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z check
-
-The gate's advice text tells a reader to run `npm run crap:baseline`, so add wrappers to the consumer's `package.json`:
+Pin the CLI in the consumer's `package.json` as a `devDependency`, at the same tag as the workflow's `uses:` pin. The tag's tree contains `dist/` and the package has no install script, so `npm ci` installs it without a build:
 
 ```json
 {
+  "devDependencies": {
+    "verifime-crap-gate": "github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z"
+  },
   "scripts": {
-    "crap": "npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z check",
-    "crap:baseline": "npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z baseline"
+    "crap": "crap-gate check",
+    "crap:baseline": "crap-gate baseline"
   }
 }
 ```
 
-`npm run crap:baseline -- --allow-growth` then forwards the flag. Keep the tag in the two scripts equal to the tag in your workflow.
+The package's `bin` is `crap-gate`, which is `dist/cli.cjs`, so the scripts call it by name. The gate's advice text tells a reader to run `npm run crap:baseline`; `npm run crap:baseline -- --allow-growth` forwards the flag. A `devDependency` is a dependency that Dependabot can read and move, which a tag inside a script string is not (see Keep the pin current). The action checks the two pins hold one tag (see The pin-parity check).
 
-The package's `bin` is `crap-gate`, which is `dist/cli.cjs`.
+A repository with no `package.json` (a Java repository, for example) runs the CLI once, with nothing installed:
+
+    npx --yes github:Greengate-Fintech/verifime-crap-gate#vX.Y.Z check
 
 ## The bundle
 

@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 
+// The action reads its version from this constant; build.mjs sets it from the same file.
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
 export default defineConfig({
+  define: { __CRAP_GATE_VERSION__: JSON.stringify(version) },
   test: {
     environment: 'node',
     // Builds dist/ for the bundle and licence tests (dist/ is not committed on main).

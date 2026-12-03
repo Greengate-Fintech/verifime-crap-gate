@@ -4,6 +4,17 @@ All notable changes are recorded here, in the Keep a Changelog style. Each relea
 
 ## [Unreleased]
 
+Score impact: neutral
+
+### Added
+
+- The action now checks pin parity before it runs any mode. It reads the `package.json` in its `working-directory` and fails when a gate pin there (`verifime-crap-gate#<tag>` in a `github:` or `git+https` source, or the `<owner>/verifime-crap-gate#<tag>` shorthand in a dependency value, under `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` or `scripts`; owner and repository names match without regard to case; a web link with an anchor is not a pin; `overrides` and `resolutions` are not read) is not `v` plus the action's version. No `package.json`, or no pin in it, passes. A `package.json` that cannot be read or parsed fails (a leading UTF-8 byte order mark is accepted). Each stale pin is reported, and under GitHub Actions also annotated on `package.json`. The action's version is baked into the bundle from `package.json` at build.
+- Four new error messages, all for a condition that had none. A repository whose pins already hold one tag sees no change.
+  - `Pin mismatch: <file> pins verifime-crap-gate to "<found>" in <section>.<key>, but this action is "<expected>". Set that pin to "<expected>" so the workflow and package.json hold one tag.`
+  - `Cannot check the verifime-crap-gate pin: <file> is not valid JSON (<detail>)`
+  - `Cannot check the verifime-crap-gate pin: <file> is not a JSON object`, and `Cannot check the verifime-crap-gate pin: <file> cannot be read (<code>)`
+- README: the consumer setup pins the CLI as a `devDependency` with `crap-gate` scripts, a `dependabot.yml` change to the existing entries that adds a multi-ecosystem group for the two pins (the cross-ecosystem pairing is stated as not yet proven), and a section on the check.
+
 ## [1.2.0] - 2026-11-03
 
 Score impact: neutral
