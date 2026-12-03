@@ -150,6 +150,23 @@ describe('pin parity', () => {
       expect(r.errors).toEqual([mismatch('packages/app/package.json', 'devDependencies.verifime-crap-gate', OTHER)])
     })
 
+    it('names the file relative to the workspace when the working-directory is an absolute path inside it', async () => {
+      const root = tempRoot('crap-parity')
+      projectAt(root, 'packages/app')
+      writePackage(root, { devDependencies: { 'verifime-crap-gate': gate(OTHER) } }, 'packages/app')
+      const r = await act(root, { 'working-directory': path.join(root, 'packages/app') })
+      expect(r.errors).toEqual([mismatch('packages/app/package.json', 'devDependencies.verifime-crap-gate', OTHER)])
+    })
+
+    it('names the file from the input as given when the working-directory is outside the workspace', async () => {
+      const workspace = tempRoot('crap-parity')
+      const outside = tempRoot('crap-parity-outside')
+      projectAt(outside)
+      writePackage(outside, { devDependencies: { 'verifime-crap-gate': gate(OTHER) } })
+      const r = await act(workspace, { 'working-directory': outside })
+      expect(r.errors).toEqual([mismatch(`${outside}/package.json`, 'devDependencies.verifime-crap-gate', OTHER)])
+    })
+
     it('passes when only the root package.json exists and holds a stale pin', async () => {
       const root = tempRoot('crap-parity')
       projectAt(root, 'pkg')

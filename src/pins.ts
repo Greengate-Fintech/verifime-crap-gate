@@ -7,11 +7,22 @@ import path from 'path'
 
 const PACKAGE_FILE = 'package.json'
 
-/** `verifime-crap-gate#<tag>` in the `github:` and `git+https` forms. The tag ends at white space, a quote or shell punctuation. */
-const PIN = /verifime-crap-gate(?:\.git)?#([^\s'"`;|&()<>]+)/g
+const TAG = `([^\\s'"\`;|&()<>]+)`
 
-/** The package.json sections searched: the dependency maps and the scripts. */
-const SECTIONS = ['dependencies', 'devDependencies', 'scripts'] as const
+/**
+ * A pin names the repository with a git source: `github:<owner>/verifime-crap-gate#<tag>`, or
+ * `git+<scheme>://<host>/<owner>/verifime-crap-gate(.git)#<tag>`. A web link with an anchor
+ * (`https://github.com/<owner>/verifime-crap-gate#<anchor>`) is not a pin. The tag ends at white
+ * space, a quote or shell punctuation. Names match without regard to case.
+ */
+const PIN = new RegExp(`(?:github:[^/\\s'"]+/|git\\+[a-z]+://[^\\s'"]+/)verifime-crap-gate(?:\\.git)?#${TAG}`, 'gi')
+
+/** In a dependency value only, npm also reads the bare `<owner>/verifime-crap-gate#<tag>` shorthand. */
+const SHORTHAND = new RegExp(`^[^/:\\s'"]+/verifime-crap-gate#${TAG}$`, 'i')
+
+/** The package.json sections searched: the dependency maps and the scripts. `overrides` and `resolutions` are not read. */
+const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const
+const SECTIONS = [...DEPENDENCY_SECTIONS, 'scripts'] as const
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -29,7 +40,8 @@ type Parsed = { manifest: Record<string, unknown> } | { problem: string }
 
 const parseManifest = (text: string, shown: string): Parsed => {
   try {
-    const manifest: unknown = JSON.parse(text)
+    // npm accepts a leading byte order mark; JSON.parse does not.
+    const manifest: unknown = JSON.parse(text.replace(/^\uFEFF/, ''))
     return isObject(manifest) ? { manifest } : { problem: `${shown} is not a JSON object` }
   } catch (e) {
     return { problem: `${shown} is not valid JSON (${e instanceof Error ? e.message : String(e)})` }
@@ -37,7 +49,11 @@ const parseManifest = (text: string, shown: string): Parsed => {
 }
 
 /** Every tag pinned in a string value, in order. */
-const tagsIn = (value: string): string[] => [...value.matchAll(PIN)].map((m) => m[1])
+const tagsIn = (section: string, value: string): string[] => {
+  const tags = [...value.matchAll(PIN)].map((m) => m[1])
+  const shorthand = (DEPENDENCY_SECTIONS as readonly string[]).includes(section) ? SHORTHAND.exec(value) : null
+  return shorthand === null ? tags : [...tags, shorthand[1]]
+}
 
 const mismatchText = (shown: string, where: string, found: string, expected: string): string =>
   `Pin mismatch: ${shown} pins verifime-crap-gate to "${found}" in ${where}, but this action is "${expected}". ` +
@@ -49,7 +65,7 @@ const mismatches = (manifest: Record<string, unknown>, shown: string, expected: 
     const entries = manifest[section]
     if (!isObject(entries)) return []
     return Object.entries(entries).flatMap(([key, value]) =>
-      typeof value !== 'string' ? [] : tagsIn(value).filter((tag) => tag !== expected).map((tag) => mismatchText(shown, `${section}.${key}`, tag, expected)),
+      typeof value !== 'string' ? [] : tagsIn(section, value).filter((tag) => tag !== expected).map((tag) => mismatchText(shown, `${section}.${key}`, tag, expected)),
     )
   })
 

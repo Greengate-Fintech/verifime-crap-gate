@@ -325,28 +325,35 @@ Copy `baseline.tsv` and `unmatched.tsv` from the artefact into `crap/`. Growth i
 
 ### Keep the pin current
 
-The gate is pinned in two places: `uses: ...@vX.Y.Z` in the workflow, and the `package.json` pin (see Use as a CLI). Dependabot's `github-actions` ecosystem moves only the first, and its `npm` ecosystem moves only a dependency. Put both in one multi-ecosystem group, and name only the gate in `patterns`, so one pull request moves both pins and nothing else:
+The gate is pinned in two places: `uses: ...@vX.Y.Z` in the workflow, and the `package.json` pin (see Use as a CLI). Dependabot's `github-actions` ecosystem moves only the first, and its `npm` ecosystem moves only a dependency. The aim is one pull request that moves both.
+
+Do not add new `npm` and `github-actions` entries for this: Dependabot rejects two entries with the same ecosystem, directory and target branch. Change the entries you already have. Each gains `multi-ecosystem-group: crap-gate` and a `patterns` list that names only the gate, and the file gains the group:
 
 ```yaml
 version: 2
-multi-ecosystem-groups:
+multi-ecosystem-groups:            # added
   crap-gate:
     schedule:
       interval: weekly
 updates:
-  - package-ecosystem: github-actions
+  - package-ecosystem: github-actions   # your existing entry
     directory: /
-    patterns:
+    patterns:                           # added
       - "Greengate-Fintech/verifime-crap-gate"
-    multi-ecosystem-group: crap-gate
-  - package-ecosystem: npm
+    multi-ecosystem-group: crap-gate    # added
+  - package-ecosystem: npm              # your existing entry
     directory: /
-    patterns:
+    patterns:                           # added
       - "verifime-crap-gate"
-    multi-ecosystem-group: crap-gate
+    multi-ecosystem-group: crap-gate    # added
 ```
 
-Keep your other `npm` and `github-actions` entries and groups as they are. Check that the first grouped pull request touches only the two gate pins and the lockfile.
+Two things about this setup are not yet proven:
+
+- That Dependabot pairs the gate across the two ecosystems and raises one pull request that moves both pins.
+- How `patterns` affects the other dependencies of an entry. It may leave them to their own pull requests, or pull them into the group's pull request.
+
+Until both are proven on a real repository, check that the first group pull request moves the two gate pins and the lockfile, and nothing else. The pin-parity check below fails CI whenever the two pins differ, whatever Dependabot does.
 
 A tag that changes any score is released as "Score impact: changing" (see `CHANGELOG.md`). Read the note before you merge the bump.
 
@@ -354,11 +361,12 @@ A tag that changes any score is released as "Score impact: changing" (see `CHANG
 
 Before it runs any mode, the action reads the `package.json` in its `working-directory` and fails when the gate is pinned there to a tag other than the action's own version. This stops a local `npm run crap:baseline` on one version from writing a baseline that CI, on another version, rejects.
 
-- A pin is `verifime-crap-gate#<tag>` in a value under `dependencies`, `devDependencies` or `scripts`, in the `github:` or the `git+https` form. A script with an old `npx` pin counts, so the check also catches a pin left behind in a script.
+- A pin is `verifime-crap-gate#<tag>` in a git source: `github:<owner>/verifime-crap-gate#<tag>`, or `git+https://<host>/<owner>/verifime-crap-gate(.git)#<tag>`. In a dependency value, the `<owner>/verifime-crap-gate#<tag>` shorthand is a pin too. A web link with an anchor (`https://github.com/<owner>/verifime-crap-gate#<anchor>`) is not a pin. Owner and repository names match without regard to case.
+- The check reads the values under `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` and `scripts`. It does not read `overrides` or `resolutions`. A script with an old `npx` pin counts, so the check also catches a pin left behind in a script.
 - The expected tag is `v` plus the action's version, compared exactly. The tag `1.3.0` (no `v`) does not match `v1.3.0`.
 - No `package.json`, or no pin in it: the check passes without a message.
-- A `package.json` that is not valid JSON, is not a JSON object, or cannot be read: the check fails. It never skips a file it cannot read.
-- Every stale pin is reported, with the file, the section and key, the tag found and the tag expected. Under GitHub Actions each message is also an `::error` annotation on `package.json`.
+- A `package.json` that is not valid JSON, is not a JSON object, or cannot be read: the check fails. It never skips a file it cannot read. A leading UTF-8 byte order mark is accepted, as npm accepts it.
+- Every stale pin is reported, with the file (relative to the workspace, so an absolute `working-directory` shows no runner path; a directory outside the workspace shows the input as given), the section and key, the tag found and the tag expected. Under GitHub Actions each message is also an `::error` annotation on `package.json`.
 - The check reads only the working directory's `package.json`, not one at the repository root.
 
 To fix a failure, set the named pin to the expected tag, and run `npm install` so the lockfile follows.

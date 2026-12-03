@@ -165,13 +165,19 @@ const lastError = (errors: readonly string[]): string | undefined => errors.filt
 const summaryOf = (code: number, logs: readonly string[], errors: readonly string[]): string =>
   (code === 0 ? (logs.at(-1) ?? lastError(errors)) : (lastError(errors) ?? logs.at(-1))) ?? ''
 
+/** The working directory relative to the workspace, with forward slashes; '' for the workspace itself, null outside it. */
+const relativeToWorkspace = (workspace: string, workDir: string): string | null => {
+  const rel = path.relative(path.resolve(workspace), workDir)
+  return rel.startsWith('..') || path.isAbsolute(rel) ? null : rel.split(path.sep).join('/')
+}
+
 /**
  * The working directory as GitHub resolves an annotation path: relative to the workspace, with
  * forward slashes. Empty for the workspace itself and for a directory outside it.
  */
 const annotationPrefix = (workspace: string, workDir: string): string => {
-  const rel = path.relative(path.resolve(workspace), workDir)
-  return rel === '' || rel.startsWith('..') || path.isAbsolute(rel) ? '' : `${rel.split(path.sep).join('/')}/`
+  const rel = relativeToWorkspace(workspace, workDir)
+  return rel === null || rel === '' ? '' : `${rel}/`
 }
 
 /** The CLI names an annotation file from the working directory; GitHub reads it from the workspace root. */
@@ -204,15 +210,22 @@ const failed = (error: string, io: Io): number => {
   return 1
 }
 
-/** package.json as the messages name it: under the working directory, with forward slashes. */
-const shownPackageFile = (workingDirectory: string): string => path.posix.normalize(path.posix.join(workingDirectory.split(path.sep).join('/'), 'package.json'))
+/**
+ * package.json as the messages name it: relative to the workspace, so an absolute working directory
+ * does not put a runner path in the message. Outside the workspace, the input as given.
+ */
+const shownPackageFile = (workspace: string, workDir: string, workingDirectory: string): string => {
+  const rel = relativeToWorkspace(workspace, workDir)
+  const dir = rel ?? workingDirectory.split(path.sep).join('/')
+  return path.posix.normalize(path.posix.join(dir, 'package.json'))
+}
 
 /**
  * Fails, before any mode runs, when the working directory's package.json pins the gate to a tag
  * other than this action's. Each message is also an annotation on package.json under GitHub Actions.
  */
-const pinProblems = (inputs: ActionInputs, env: Env, workDir: string, io: Io): number => {
-  const shown = shownPackageFile(inputs.workingDirectory)
+const pinProblems = (inputs: ActionInputs, env: Env, cwd: string, workDir: string, io: Io): number => {
+  const shown = shownPackageFile(cwd, workDir, inputs.workingDirectory)
   const messages = checkPins(workDir, shown, __CRAP_GATE_VERSION__)
   messages.forEach((text) => {
     io.error(text)
@@ -225,7 +238,7 @@ const execute = async (inputs: ActionInputs, env: Env, cwd: string, io: Io): Pro
   const workDir = path.resolve(cwd, inputs.workingDirectory)
   const problem = workingDirectoryProblem(workDir, inputs.workingDirectory)
   if (problem !== null) return failed(problem, io)
-  if (pinProblems(inputs, env, workDir, io) > 0) return 1
+  if (pinProblems(inputs, env, cwd, workDir, io) > 0) return 1
   return runIn(workDir, toArgv(inputs), env, io)
 }
 
