@@ -4,6 +4,8 @@ All notable changes are recorded here, in the Keep a Changelog style. Each relea
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-03
+
 Score impact: neutral
 
 ### Added
